@@ -1,7 +1,15 @@
 function errorHandler(err, req, res, next) {
-  console.error('[Error caught by global handler]:', err);
-  const statusCode = err.statusCode || 500;
+  const statusCode = err.statusCode || err.status || 500;
   const message = err.message || 'Internal server error occurred.';
+
+  if (statusCode === 403) {
+    return res.status(403).json({
+      success: false,
+      message
+    });
+  }
+
+  console.error('[Error caught by global handler]:', err);
   res.status(statusCode).json({
     success: false,
     message,
