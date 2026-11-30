@@ -23,7 +23,6 @@ const cartSchema = new mongoose.Schema(
     appliedVoucher: { type: mongoose.Schema.Types.ObjectId, ref: 'Voucher' },
     subtotal: { type: Number, default: 0 },
     discount: { type: Number, default: 0 },
-    vatAmount: { type: Number, default: 0 },
     deliveryFee: { type: Number, default: 15 }, // Standard 15 SAR
     total: { type: Number, default: 0 }
   },
