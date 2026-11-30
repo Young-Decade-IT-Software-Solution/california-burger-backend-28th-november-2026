@@ -60,39 +60,21 @@ class AdminController {
         totalCustomers,
         activeWaitlists,
         openComplaints,
-        recentOrders,
-        salesStats
+        recentOrders
       ] = await Promise.all([
         Order.countDocuments(),
         User.countDocuments(),
         Waitlist.countDocuments({ status: { $in: ['waiting', 'called'] } }),
         Complaint.countDocuments({ status: { $in: ['open', 'in_progress'] } }),
-        Order.find().populate('user branch').sort({ createdAt: -1 }).limit(8),
-        Order.aggregate([
-          { $match: { paymentStatus: 'paid' } },
-          {
-            $group: {
-              _id: null,
-              totalRevenue: { $sum: '$totalAmount' },
-              totalVat: { $sum: '$vatAmount' },
-              count: { $sum: 1 }
-            }
-          }
-        ])
+        Order.find().populate('user branch').sort({ createdAt: -1 }).limit(8)
       ]);
-
-      const revenue = salesStats.length > 0 ? salesStats[0].totalRevenue : 0;
-      const vatCollected = salesStats.length > 0 ? salesStats[0].totalVat : 0;
 
       return successResponse(res, {
         stats: {
           totalOrders,
           totalCustomers,
           activeWaitlists,
-          openComplaints,
-          totalRevenue: Number(revenue.toFixed(2)),
-          totalVatCollected: Number(vatCollected.toFixed(2)),
-          currency: 'SAR'
+          openComplaints
         },
         recentOrders
       });
@@ -123,7 +105,7 @@ class AdminController {
   static async updateOrderStatus(req, res) {
     try {
       const { id } = req.params;
-      const { orderStatus, paymentStatus, note } = req.body;
+      const { orderStatus, note } = req.body;
 
       const order = await Order.findById(id).populate('user branch');
       if (!order) return errorResponse(res, 'Order not found', 404);
@@ -146,8 +128,6 @@ class AdminController {
           referenceId: order._id.toString()
         }).catch(err => console.error(err));
       }
-
-      if (paymentStatus) order.paymentStatus = paymentStatus;
 
       await order.save();
       emitOrderStatusUpdate(order.user._id, order);

@@ -11,7 +11,6 @@ const {
   Reward, Merchandise, MerchandiseOrder, Game, GameSession,
   Voucher, Notification, AppSettings, AuditLog
 } = require('../models');
-const PaymentService = require('../services/paymentService');
 
 let serverInstance;
 let baseUrl;
@@ -219,8 +218,8 @@ test('California Burger Full System Integration Test Suite', async (t) => {
     });
   });
 
-  // 6. Online Delivery Orders & ZATCA QR
-  await t.test('6. Online Delivery Orders & ZATCA QR Code', async (sub) => {
+  // 6. Online Delivery Orders
+  await t.test('6. Online Delivery Orders API', async (sub) => {
     await sub.test('POST /orders/cart/items adds product to cart', async () => {
       const res = await fetch(`${baseUrl}/orders/cart/items`, {
         method: 'POST',
@@ -240,7 +239,7 @@ test('California Burger Full System Integration Test Suite', async (t) => {
       assert.ok(data.data.cart.items.length > 0);
     });
 
-    await sub.test('POST /orders/checkout completes order with 15% VAT and ZATCA QR', async () => {
+    await sub.test('POST /orders/checkout completes order successfully', async () => {
       const res = await fetch(`${baseUrl}/orders/checkout`, {
         method: 'POST',
         headers: {
@@ -249,7 +248,6 @@ test('California Burger Full System Integration Test Suite', async (t) => {
         },
         body: JSON.stringify({
           branchId: testBranchId,
-          paymentMethod: 'mada',
           deliveryAddress: {
             city: 'Riyadh',
             district: 'Al Olaya',
@@ -261,8 +259,7 @@ test('California Burger Full System Integration Test Suite', async (t) => {
       assert.strictEqual(res.status, 201);
       assert.strictEqual(data.success, true);
       assert.ok(data.data.order.orderNumber.startsWith('TCB-'));
-      assert.strictEqual(data.data.order.vatRate, 0.15, 'Standard VAT rate must be 15%');
-      assert.ok(data.data.zatcaInvoice.qrDataUrl.startsWith('data:image/png;base64,'), 'ZATCA TLV QR code generated');
+      assert.ok(data.data.order.totalAmount > 0);
     });
   });
 
@@ -345,15 +342,17 @@ test('California Burger Full System Integration Test Suite', async (t) => {
       adminToken = data.data.token;
     });
 
-    await sub.test('GET /admin/dashboard returns operational stats in SAR', async () => {
+    await sub.test('GET /admin/dashboard returns operational stats', async () => {
       const res = await fetch(`${baseUrl}/admin/dashboard`, {
         headers: { 'Authorization': `Bearer ${adminToken}` }
       });
       const data = await res.json();
       assert.strictEqual(res.status, 200);
       assert.strictEqual(data.success, true);
-      assert.strictEqual(data.data.stats.currency, 'SAR');
-      assert.ok(data.data.stats.totalRevenue >= 0);
+      assert.ok(data.data.stats.totalOrders >= 0);
+      assert.ok(data.data.stats.totalCustomers >= 0);
+      assert.ok(data.data.stats.activeWaitlists >= 0);
+      assert.ok(data.data.stats.openComplaints >= 0);
     });
 
     await sub.test('GET /admin/waitlists and calling a guest', async () => {
@@ -376,90 +375,8 @@ test('California Burger Full System Integration Test Suite', async (t) => {
     });
   });
 
-  // 11. Payment Webhook Security & Idempotency
-  await t.test('11. Payment Webhook Security & Idempotency', async (sub) => {
-    const secret = process.env.PAYMENT_WEBHOOK_SECRET || 'california_burger_wh_sec_2026';
-    const testOrderNumber = `TCB-WH-${Date.now().toString().slice(-4)}`;
-
-    // Create a pending order to receive webhook
-    const pendingOrder = await Order.create({
-      orderNumber: testOrderNumber,
-      user: (await User.findOne())._id,
-      branch: testBranchId,
-      items: [{
-        product: testProductId,
-        nameEn: 'Cali Double',
-        nameAr: 'كالي دبل',
-        quantity: 1,
-        unitPrice: 38,
-        totalPrice: 38
-      }],
-      subtotal: 38,
-      vatRate: 0.15,
-      vatAmount: 5.7,
-      deliveryFee: 15,
-      totalAmount: 58.7,
-      orderStatus: 'pending',
-      paymentMethod: 'mada',
-      paymentStatus: 'pending'
-    });
-
-    const webhookBody = {
-      orderNumber: testOrderNumber,
-      transactionId: `TXN_WH_${Date.now()}`,
-      status: 'paid'
-    };
-    const rawPayload = JSON.stringify(webhookBody);
-    const validSignature = require('crypto').createHmac('sha256', secret).update(rawPayload).digest('hex');
-
-    await sub.test('POST /orders/webhook with valid signature processes payment', async () => {
-      const res = await fetch(`${baseUrl}/orders/webhook`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-signature': validSignature
-        },
-        body: rawPayload
-      });
-      const data = await res.json();
-      assert.strictEqual(res.status, 200);
-      assert.strictEqual(data.success, true);
-      assert.strictEqual(data.data.paymentStatus, 'paid');
-
-      const updated = await Order.findById(pendingOrder._id);
-      assert.strictEqual(updated.paymentStatus, 'paid');
-      assert.strictEqual(updated.orderStatus, 'confirmed');
-    });
-
-    await sub.test('POST /orders/webhook duplicate call is protected by idempotency', async () => {
-      const res = await fetch(`${baseUrl}/orders/webhook`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-signature': validSignature
-        },
-        body: rawPayload
-      });
-      const data = await res.json();
-      assert.strictEqual(res.status, 200);
-      assert.strictEqual(data.data.status, 'already_processed');
-    });
-
-    await sub.test('POST /orders/webhook with forged signature is rejected with 401', async () => {
-      const res = await fetch(`${baseUrl}/orders/webhook`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-signature': 'bad_forged_signature_1234'
-        },
-        body: rawPayload
-      });
-      assert.strictEqual(res.status, 401);
-    });
-  });
-
-  // 12. Negative Validation Edge Cases
-  await t.test('12. Negative Validation Edge Cases', async (sub) => {
+  // 11. Negative Validation Edge Cases
+  await t.test('11. Negative Validation Edge Cases', async (sub) => {
     await sub.test('Reject complaint with missing branch or short description', async () => {
       const res = await fetch(`${baseUrl}/complaints`, {
         method: 'POST',

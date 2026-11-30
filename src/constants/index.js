@@ -14,19 +14,6 @@ module.exports = {
     DELIVERED: 'delivered',
     CANCELLED: 'cancelled'
   },
-  PAYMENT_STATUS: {
-    PENDING: 'pending',
-    PAID: 'paid',
-    FAILED: 'failed',
-    REFUNDED: 'refunded'
-  },
-  PAYMENT_METHODS: {
-    MADA: 'mada',
-    APPLE_PAY: 'apple_pay',
-    VISA: 'visa',
-    MASTERCARD: 'mastercard',
-    CASH_ON_DELIVERY: 'cash_on_delivery'
-  },
   WAITLIST_STATUS: {
     WAITING: 'waiting',
     CALLED: 'called',
@@ -64,8 +51,6 @@ module.exports = {
   },
   SAUDI_CONFIG: {
     DEFAULT_CURRENCY: 'SAR',
-    STANDARD_VAT_RATE: 0.15,
-    PHONE_REGEX: /^(?:\+?966|0)?5[0-9]{8}$/,
-    DEFAULT_TAX_NUMBER: '300000000000003'
+    PHONE_REGEX: /^(?:\+?966|0)?5[0-9]{8}$/
   }
 };

@@ -1,6 +1,4 @@
-const { Order, Cart, Product, Branch, Voucher, AppSettings, User } = require('../models');
-const PaymentService = require('../services/paymentService');
-const ZatcaService = require('../services/zatcaService');
+const { Order, Cart, Product, Branch, Voucher, User } = require('../models');
 const LoyaltyService = require('../services/loyaltyService');
 const { emitOrderStatusUpdate } = require('../services/socketService');
 const { successResponse, errorResponse } = require('../utils/response');
@@ -58,7 +56,6 @@ class OrderController {
       });
 
       cart.subtotal = subtotal;
-      cart.vatAmount = Number((subtotal * 0.15).toFixed(2));
       cart.total = Number((subtotal + cart.deliveryFee - cart.discount).toFixed(2));
 
       await cart.save();
@@ -94,7 +91,6 @@ class OrderController {
       let subtotal = 0;
       cart.items.forEach(it => { subtotal += it.itemTotal; });
       cart.subtotal = subtotal;
-      cart.vatAmount = Number((subtotal * 0.15).toFixed(2));
       cart.total = Number((subtotal + cart.deliveryFee - cart.discount).toFixed(2));
 
       await cart.save();
@@ -111,7 +107,6 @@ class OrderController {
         cart.items = [];
         cart.subtotal = 0;
         cart.discount = 0;
-        cart.vatAmount = 0;
         cart.total = 0;
         cart.appliedVoucher = null;
         await cart.save();
@@ -127,7 +122,6 @@ class OrderController {
       const {
         branchId,
         deliveryAddress,
-        paymentMethod = 'mada',
         voucherCode,
         pointsToRedeem = 0,
         specialNotes
@@ -145,7 +139,7 @@ class OrderController {
         return errorResponse(res, 'Branch not found or not specified.', 400);
       }
 
-      // Compute pricing server-side strictly (client never determines price)
+      // Compute pricing server-side strictly
       let subtotal = 0;
       const orderItems = [];
 
@@ -183,7 +177,7 @@ class OrderController {
         });
       }
 
-      // Calculate voucher discount
+      // Calculate voucher discount if applied
       let discountAmount = 0;
       if (voucherCode) {
         const voucher = await Voucher.findOne({
@@ -214,14 +208,12 @@ class OrderController {
 
       const totalDiscount = Number((discountAmount + pointsDiscount).toFixed(2));
       const deliveryFee = 15; // 15 SAR standard delivery
-      const taxableAmount = Math.max(0, subtotal - totalDiscount);
-      const vatRate = 0.15; // Standard 15% VAT in Saudi Arabia
-      const vatAmount = Number((taxableAmount * vatRate).toFixed(2));
-      const totalAmount = Number((taxableAmount + vatAmount + deliveryFee).toFixed(2));
+      const netPayable = Math.max(0, subtotal - totalDiscount);
+      const totalAmount = Number((netPayable + deliveryFee).toFixed(2));
 
       const orderNumber = `TCB-${Date.now().toString().slice(-6)}`;
 
-      // Create Order
+      // Create Order (Order Management, zero payment gateways)
       const newOrder = new Order({
         orderNumber,
         user: userId,
@@ -235,8 +227,6 @@ class OrderController {
           floor: '3'
         },
         subtotal,
-        vatRate,
-        vatAmount,
         deliveryFee,
         discountAmount: totalDiscount,
         totalAmount,
@@ -245,17 +235,12 @@ class OrderController {
         pointsRedeemed: pointsToRedeem,
         pointsEarned: Math.floor(subtotal), // 1 point per 1 SAR spent
         orderStatus: 'confirmed',
-        paymentMethod,
-        paymentStatus: paymentMethod === 'cash_on_delivery' ? 'pending' : 'paid',
         specialNotes: specialNotes || '',
         statusTimeline: [
           { status: 'confirmed', note: 'Order placed and confirmed.' }
         ]
       });
 
-      // Generate ZATCA Phase 1/2 QR code
-      const zatcaData = await ZatcaService.createInvoiceData(newOrder);
-      newOrder.zatcaInvoiceQr = zatcaData.qrDataUrl;
       await newOrder.save();
 
       // Redeem points if applied
@@ -279,31 +264,15 @@ class OrderController {
       cart.items = [];
       cart.subtotal = 0;
       cart.discount = 0;
-      cart.vatAmount = 0;
       cart.total = 0;
       cart.appliedVoucher = null;
       await cart.save();
-
-      // Payment session
-      const paymentSession = await PaymentService.createPaymentSession({
-        orderId: newOrder._id,
-        orderNumber: newOrder.orderNumber,
-        amount: totalAmount,
-        currency: 'SAR',
-        paymentMethod
-      });
 
       // Notify via Socket
       emitOrderStatusUpdate(userId, newOrder);
 
       return successResponse(res, {
-        order: newOrder,
-        paymentSession,
-        zatcaInvoice: {
-          qrDataUrl: zatcaData.qrDataUrl,
-          sellerName: zatcaData.sellerName,
-          vatNumber: zatcaData.vatNumber
-        }
+        order: newOrder
       }, 'Order placed successfully.', 201);
     } catch (error) {
       return errorResponse(res, error.message, 500);
@@ -330,65 +299,6 @@ class OrderController {
         return errorResponse(res, 'Order not found.', 404);
       }
       return successResponse(res, { order });
-    } catch (error) {
-      return errorResponse(res, error.message, 500);
-    }
-  }
-
-  static async handlePaymentWebhook(req, res) {
-    try {
-      const signature = req.headers['x-signature'] || req.headers['x-webhook-signature'];
-      const rawPayload = JSON.stringify(req.body);
-
-      // Verify HMAC-SHA256 signature
-      const isValidSignature = PaymentService.verifyWebhookSignature(rawPayload, signature);
-      if (!isValidSignature) {
-        return errorResponse(res, 'Invalid webhook signature.', 401);
-      }
-
-      const { orderNumber, transactionId, status } = req.body;
-      if (!orderNumber) {
-        return errorResponse(res, 'Order number is required in webhook payload.', 400);
-      }
-
-      const order = await Order.findOne({ orderNumber });
-      if (!order) {
-        return errorResponse(res, 'Order not found.', 404);
-      }
-
-      // Duplicate Webhook Protection (Idempotency)
-      if (order.paymentStatus === 'paid') {
-        return successResponse(res, {
-          orderId: order._id,
-          orderNumber: order.orderNumber,
-          status: 'already_processed'
-        }, 'Webhook already processed (idempotent).', 200);
-      }
-
-      if (status === 'paid' || status === 'success') {
-        order.paymentStatus = 'paid';
-        order.orderStatus = 'confirmed';
-        order.paymentTransactionId = transactionId || order.paymentTransactionId;
-        order.statusTimeline.push({
-          status: 'confirmed',
-          timestamp: new Date(),
-          note: `Payment confirmed via webhook (${order.paymentMethod}).`
-        });
-        await order.save();
-        emitOrderStatusUpdate(order.user, order);
-      } else if (status === 'failed') {
-        order.paymentStatus = 'failed';
-        order.orderStatus = 'cancelled';
-        order.statusTimeline.push({
-          status: 'cancelled',
-          timestamp: new Date(),
-          note: 'Payment failed at gateway.'
-        });
-        await order.save();
-        emitOrderStatusUpdate(order.user, order);
-      }
-
-      return successResponse(res, { orderNumber: order.orderNumber, paymentStatus: order.paymentStatus }, 'Webhook processed successfully.');
     } catch (error) {
       return errorResponse(res, error.message, 500);
     }

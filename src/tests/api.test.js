@@ -1,7 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { normalizeSaudiPhone, isValidSaudiPhone, generateOTP, verifyOTP } = require('../utils/otp');
-const { generateZatcaBase64TLV } = require('../utils/zatca');
 const LoyaltyService = require('../services/loyaltyService');
 
 test('Saudi Phone Validation & Normalization', async (t) => {
@@ -39,26 +38,6 @@ test('OTP Generation and Verification Flow', async (t) => {
   // Verify correct code
   const correctRes = verifyOTP(phone, otpData.code);
   assert.strictEqual(correctRes.valid, true, 'Correct code should succeed');
-});
-
-test('ZATCA E-Invoicing Phase 1/2 QR Code Generator', async (t) => {
-  const sampleInvoice = {
-    sellerName: 'The California Burger LLC',
-    vatNumber: '300000000000003',
-    timestamp: '2026-11-28T12:00:00.000Z',
-    totalAmount: '115.00',
-    vatAmount: '15.00'
-  };
-
-  const tlvBase64 = generateZatcaBase64TLV(sampleInvoice);
-  assert.ok(tlvBase64, 'TLV base64 string must not be empty');
-
-  // Decode TLV buffer and verify tags
-  const buffer = Buffer.from(tlvBase64, 'base64');
-  assert.strictEqual(buffer[0], 1, 'Tag 1 should be Seller Name');
-  const tag1Length = buffer[1];
-  const tag1Value = buffer.subarray(2, 2 + tag1Length).toString('utf-8');
-  assert.strictEqual(tag1Value, sampleInvoice.sellerName);
 });
 
 test('Loyalty Points Calculation Engine', async (t) => {

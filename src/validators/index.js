@@ -55,7 +55,6 @@ const complaintRules = {
 const orderRules = {
   checkout: [
     body('branchId').isMongoId().withMessage('Valid branch ID is required.'),
-    body('paymentMethod').isIn(['mada', 'apple_pay', 'visa', 'mastercard', 'cash_on_delivery']).withMessage('Valid Saudi payment method is required (mada, apple_pay, visa, mastercard, cash_on_delivery).'),
     body('deliveryAddress.city').optional().trim().notEmpty().withMessage('Delivery city is required.'),
     body('deliveryAddress.district').optional().trim().notEmpty().withMessage('Delivery district is required.')
   ],

@@ -36,8 +36,6 @@ const orderSchema = new mongoose.Schema(
       }
     },
     subtotal: { type: Number, required: true },
-    vatRate: { type: Number, default: 0.15 },
-    vatAmount: { type: Number, required: true },
     deliveryFee: { type: Number, default: 15 },
     discountAmount: { type: Number, default: 0 },
     totalAmount: { type: Number, required: true }, // SAR
@@ -48,23 +46,9 @@ const orderSchema = new mongoose.Schema(
     orderStatus: {
       type: String,
       enum: ['pending', 'confirmed', 'preparing', 'ready_for_pickup', 'out_for_delivery', 'delivered', 'cancelled'],
-      default: 'pending',
+      default: 'confirmed',
       index: true
     },
-    paymentMethod: {
-      type: String,
-      enum: ['mada', 'apple_pay', 'visa', 'mastercard', 'cash_on_delivery'],
-      required: true
-    },
-    paymentStatus: {
-      type: String,
-      enum: ['pending', 'paid', 'failed', 'refunded'],
-      default: 'pending'
-    },
-    paymentTransactionId: { type: String, default: '' },
-    zatcaInvoiceQr: { type: String, default: '' }, // Base64 QR code data URL compliant with ZATCA Phase 1/2
-    zatcaInvoiceHash: { type: String, default: '' },
-    estimatedDeliveryTimeMinutes: { type: Number, default: 35 },
     specialNotes: { type: String, default: '' },
     statusTimeline: [
       {

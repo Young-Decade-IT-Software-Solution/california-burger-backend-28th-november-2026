@@ -2,13 +2,9 @@ const { Merchandise, MerchandiseOrder } = require('../models');
 const { successResponse, errorResponse } = require('../utils/response');
 
 class MerchandiseController {
-  static async getCatalogue(req, res) {
+  static async getCatalog(req, res) {
     try {
-      const { category } = req.query;
-      const query = { isAvailable: true };
-      if (category) query.category = category;
-
-      const items = await Merchandise.find(query);
+      const items = await Merchandise.find({ isAvailable: true }).sort({ category: 1, createdAt: -1 });
       return successResponse(res, { items });
     } catch (error) {
       return errorResponse(res, error.message, 500);
@@ -28,7 +24,7 @@ class MerchandiseController {
 
   static async placeMerchandiseOrder(req, res) {
     try {
-      const { items, deliveryAddress, paymentMethod = 'mada' } = req.body;
+      const { items, deliveryAddress } = req.body;
       if (!items || items.length === 0) {
         return errorResponse(res, 'No items in order.', 400);
       }
@@ -39,7 +35,7 @@ class MerchandiseController {
       for (const reqItem of items) {
         const merch = await Merchandise.findById(reqItem.merchandiseId);
         if (!merch || !merch.isAvailable) {
-          return errorResponse(res, `Merchandise item unavailable.`, 400);
+          return errorResponse(res, 'Merchandise item unavailable.', 400);
         }
 
         const qty = Number(reqItem.quantity || 1);
@@ -59,10 +55,8 @@ class MerchandiseController {
         });
       }
 
-      const vatRate = 0.15;
-      const vatAmount = Number((subtotal * vatRate).toFixed(2));
       const shippingFee = 25; // Standard 25 SAR merchandise courier delivery
-      const totalAmount = Number((subtotal + vatAmount + shippingFee).toFixed(2));
+      const totalAmount = Number((subtotal + shippingFee).toFixed(2));
 
       const orderNumber = `MERCH-${Date.now().toString().slice(-6)}`;
 
@@ -77,12 +71,8 @@ class MerchandiseController {
           phone: req.user.phone
         },
         subtotal,
-        vatRate,
-        vatAmount,
         shippingFee,
         totalAmount,
-        paymentMethod,
-        paymentStatus: 'paid', // Instant card payment
         orderStatus: 'processing',
         trackingNumber: `SMSA-${Date.now().toString().slice(-8)}`
       });

@@ -27,24 +27,12 @@ const merchandiseOrderSchema = new mongoose.Schema(
       phone: String
     },
     subtotal: { type: Number, required: true },
-    vatRate: { type: Number, default: 0.15 },
-    vatAmount: { type: Number, required: true },
     shippingFee: { type: Number, default: 25 }, // SAR
     totalAmount: { type: Number, required: true },
-    paymentMethod: {
-      type: String,
-      enum: ['mada', 'apple_pay', 'visa', 'mastercard'],
-      required: true
-    },
-    paymentStatus: {
-      type: String,
-      enum: ['pending', 'paid', 'failed', 'refunded'],
-      default: 'pending'
-    },
     orderStatus: {
       type: String,
       enum: ['pending', 'processing', 'shipped', 'delivered', 'cancelled'],
-      default: 'pending'
+      default: 'processing'
     },
     trackingNumber: { type: String, default: '' }
   },
